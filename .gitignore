@@ -5,6 +5,10 @@ node_modules/
 
 # Expo
 .expo/
+.expo-check/
+.expo-tmp-export/
+.expo-verify-bundle/
+.expo-test-bundle/
 dist/
 web-build/
 expo-env.d.ts

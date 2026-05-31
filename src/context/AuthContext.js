@@ -1,6 +1,10 @@
 import React, { createContext, useState, useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { API_URL } from '../config/api';
+import {
+  loginWithEmailPassword,
+  registerClientUser,
+  persistUserSession,
+} from '../utils/userAuthApi';
 
 export const AuthContext = createContext();
 
@@ -17,7 +21,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const storedToken = await SecureStore.getItemAsync('token');
       const storedUser = await SecureStore.getItemAsync('user');
-      
+
       if (storedToken && storedUser) {
         setToken(storedToken);
         setUser(JSON.parse(storedUser));
@@ -30,55 +34,25 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (email, password) => {
     try {
-      const response = await fetch(`${API_URL}/auth/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ email, password }),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        await SecureStore.setItemAsync('token', data.token);
-        await SecureStore.setItemAsync('user', JSON.stringify(data.user));
-        setToken(data.token);
-        setUser(data.user);
-        return { success: true };
-      } else {
-        return { success: false, message: data.message || 'Login failed' };
-      }
+      const data = await loginWithEmailPassword(email, password);
+      setToken(data.token);
+      setUser(data);
+      return { success: true };
     } catch (error) {
       console.error('Login error:', error);
-      return { success: false, message: 'Network error' };
+      return { success: false, message: error.message || 'Network error' };
     }
   };
 
-  const signup = async (userData) => {
+  const signup = async (formData, phoneVerified = false) => {
     try {
-      const response = await fetch(`${API_URL}/auth/register`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(userData),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        await SecureStore.setItemAsync('token', data.token);
-        await SecureStore.setItemAsync('user', JSON.stringify(data.user));
-        setToken(data.token);
-        setUser(data.user);
-        return { success: true };
-      } else {
-        return { success: false, message: data.message || 'Signup failed' };
-      }
+      const data = await registerClientUser(formData, phoneVerified);
+      setToken(data.token);
+      setUser(data);
+      return { success: true };
     } catch (error) {
       console.error('Signup error:', error);
-      return { success: false, message: 'Network error' };
+      return { success: false, message: error.message || 'Network error' };
     }
   };
 
@@ -95,8 +69,11 @@ export const AuthProvider = ({ children }) => {
 
   const updateUser = async (updatedUser) => {
     try {
-      await SecureStore.setItemAsync('user', JSON.stringify(updatedUser));
+      await persistUserSession(updatedUser);
       setUser(updatedUser);
+      if (updatedUser.token) {
+        setToken(updatedUser.token);
+      }
     } catch (error) {
       console.error('Update user error:', error);
     }

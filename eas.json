@@ -1,6 +1,7 @@
 {
   "cli": {
-    "version": ">= 16.28.0"
+    "version": ">= 16.28.0",
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -14,14 +15,22 @@
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "API_BASE_URL": "https://stockex.com",
+        "WEB_CLIENT_URL": "https://stockex.com"
+      }
     },
     "production-apk": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
       },
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "API_BASE_URL": "https://stockex.com",
+        "WEB_CLIENT_URL": "https://stockex.com"
+      }
     }
   },
   "submit": {

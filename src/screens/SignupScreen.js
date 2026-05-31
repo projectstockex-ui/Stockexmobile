@@ -14,20 +14,25 @@ import {
   Dimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import * as SecureStore from 'expo-secure-store';
 import { Image } from 'react-native';
-import { API_URL } from '../config';
+import { stockexColors } from '../theme/stockexTheme';
+import {
+  registerClientUser,
+  USER_PHONE_SETTINGS_URL,
+  USER_SEND_OTP_URL,
+  USER_VERIFY_OTP_URL,
+} from '../utils/userAuthApi';
 
 const { width, height } = Dimensions.get('window');
-const AUTH_URL = `${API_URL}/auth`;
 
-const SignupScreen = ({ navigation }) => {
+const SignupScreen = ({ navigation, route }) => {
+  const refFromLink = route?.params?.ref || '';
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [otpRequired, setOtpRequired] = useState(false);
+  const [phoneVerificationRequired, setPhoneVerificationRequired] = useState(false);
   const [otpStep, setOtpStep] = useState(false);
   const [otp, setOtp] = useState('');
-  const [otpVerified, setOtpVerified] = useState(false);
+  const [phoneVerified, setPhoneVerified] = useState(false);
   const [sendingOtp, setSendingOtp] = useState(false);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
   const [formData, setFormData] = useState({
@@ -36,47 +41,49 @@ const SignupScreen = ({ navigation }) => {
     email: '',
     phone: '',
     password: '',
+    referralCode: refFromLink.toUpperCase(),
+    adminCode: '',
   });
 
-  // Check if OTP is required on mount
   useEffect(() => {
-    const checkOtpSettings = async () => {
+    const checkPhoneSettings = async () => {
       try {
-        const res = await fetch(`${API_URL}/auth/otp-settings`);
+        const res = await fetch(USER_PHONE_SETTINGS_URL);
         const data = await res.json();
-        if (data.success) {
-          setOtpRequired(data.otpEnabled);
-        }
+        setPhoneVerificationRequired(
+          data.enabled !== false && data.requireForRegistration !== false
+        );
       } catch (error) {
-        console.error('Error checking OTP settings:', error);
+        console.error('Error checking phone verification settings:', error);
+        setPhoneVerificationRequired(false);
       }
     };
-    checkOtpSettings();
+    checkPhoneSettings();
   }, []);
 
-  // Send OTP
   const handleSendOtp = async () => {
-    if (!formData.email || !formData.firstName) {
+    const phone = String(formData.phone || '').replace(/\D/g, '');
+    if (!formData.firstName || !formData.email) {
       Alert.alert('Error', 'Please enter your name and email first');
+      return;
+    }
+    if (!/^\d{10}$/.test(phone)) {
+      Alert.alert('Error', 'Enter a valid 10-digit phone number');
       return;
     }
 
     setSendingOtp(true);
     try {
-      const res = await fetch(`${API_URL}/auth/send-otp`, {
+      const res = await fetch(USER_SEND_OTP_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: formData.email, firstName: formData.firstName })
+        body: JSON.stringify({ phone }),
       });
       const data = await res.json();
 
-      if (data.success) {
-        if (data.otpRequired) {
-          setOtpStep(true);
-          Alert.alert('OTP Sent', 'Please check your email for the verification code');
-        } else {
-          setOtpVerified(true);
-        }
+      if (res.ok && data.success !== false) {
+        setOtpStep(true);
+        Alert.alert('OTP Sent', 'Please check your phone for the verification code');
       } else {
         Alert.alert('Error', data.message || 'Failed to send OTP');
       }
@@ -86,8 +93,8 @@ const SignupScreen = ({ navigation }) => {
     setSendingOtp(false);
   };
 
-  // Verify OTP and auto-create account
   const handleVerifyOtp = async () => {
+    const phone = String(formData.phone || '').replace(/\D/g, '');
     if (!otp || otp.length !== 6) {
       Alert.alert('Error', 'Please enter a valid 6-digit OTP');
       return;
@@ -95,46 +102,17 @@ const SignupScreen = ({ navigation }) => {
 
     setVerifyingOtp(true);
     try {
-      const res = await fetch(`${API_URL}/auth/verify-otp`, {
+      const res = await fetch(USER_VERIFY_OTP_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: formData.email, otp })
+        body: JSON.stringify({ phone, otp }),
       });
       const data = await res.json();
 
-      if (data.success) {
-        // OTP verified - now automatically create the account
-        setOtpVerified(true);
+      if (res.ok && data.success) {
+        setPhoneVerified(true);
         setOtpStep(false);
-        
-        // Auto-create account after email verification
-        setLoading(true);
-        try {
-          const signupRes = await fetch(`${AUTH_URL}/signup`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              ...formData,
-              otpVerified: true
-            }),
-          });
-          const signupData = await signupRes.json();
-          
-          if (!signupRes.ok) {
-            throw new Error(signupData.message || 'Signup failed');
-          }
-          
-          // Account created successfully - redirect to login
-          Alert.alert(
-            'Account Created!', 
-            'Your account has been created successfully. Please login to continue.',
-            [{ text: 'OK', onPress: () => navigation.replace('Login') }]
-          );
-        } catch (signupError) {
-          Alert.alert('Error', signupError.message);
-        } finally {
-          setLoading(false);
-        }
+        Alert.alert('Verified', 'Phone number verified. You can create your account now.');
       } else {
         Alert.alert('Error', data.message || 'Invalid OTP');
       }
@@ -150,83 +128,65 @@ const SignupScreen = ({ navigation }) => {
       return;
     }
 
-    // If OTP is required and not verified, send OTP first
-    if (otpRequired && !otpVerified) {
+    const phone = String(formData.phone || '').replace(/\D/g, '');
+    if (phone && !/^\d{10}$/.test(phone)) {
+      Alert.alert('Error', 'Phone number must be exactly 10 digits');
+      return;
+    }
+
+    if (phoneVerificationRequired && !phoneVerified) {
       await handleSendOtp();
       return;
     }
 
     setLoading(true);
     try {
-      const response = await fetch(`${AUTH_URL}/signup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          otpVerified: otpVerified
-        }),
+      await registerClientUser(formData, phoneVerified);
+      navigation.getParent()?.reset({
+        index: 0,
+        routes: [{ name: 'ClientApp' }],
       });
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.message || 'Signup failed');
-      }
-      
-      // Store user data and navigate to MainTrading
-      await SecureStore.setItemAsync('user', JSON.stringify(data.user));
-      if (data.token) {
-        await SecureStore.setItemAsync('token', data.token);
-      }
-      
-      navigation.replace('MainTrading');
     } catch (error) {
-      Alert.alert('Error', error.message);
+      Alert.alert('Error', error.message || 'Signup failed');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView 
-      style={styles.container} 
+    <KeyboardAvoidingView
+      style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <StatusBar barStyle="light-content" backgroundColor="#000000" />
-      <ScrollView 
-        style={styles.scrollView} 
+      <ScrollView
+        style={styles.scrollView}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Logo */}
         <View style={styles.logoContainer}>
-          <Image 
-            source={require('../../assets/appicondios.png')} 
+          <Image
+            source={require('../../assets/stockexlogoenhanced.png')}
             style={styles.logoImage}
             resizeMode="contain"
           />
-          <Text style={styles.brandName}>Dios Derivative</Text>
+          <Text style={styles.brandName}>Stockex</Text>
         </View>
 
-        {/* Tab Switcher */}
         <View style={styles.tabContainer}>
           <TouchableOpacity style={[styles.tab, styles.activeTab]}>
             <Text style={styles.activeTabText}>Sign up</Text>
           </TouchableOpacity>
-          <TouchableOpacity 
-            style={styles.tab}
-            onPress={() => navigation.navigate('Login')}
-          >
+          <TouchableOpacity style={styles.tab} onPress={() => navigation.navigate('Login')}>
             <Text style={styles.tabText}>Sign in</Text>
           </TouchableOpacity>
         </View>
 
         {otpStep ? (
           <>
-            {/* OTP Verification Screen */}
-            <Text style={styles.title}>Verify Email</Text>
-            <Text style={styles.subtitle}>Enter the 6-digit code sent to {formData.email}</Text>
+            <Text style={styles.title}>Verify Phone</Text>
+            <Text style={styles.subtitle}>Enter the 6-digit code sent to {formData.phone}</Text>
 
-            {/* OTP Input */}
             <View style={styles.inputContainer}>
               <Ionicons name="keypad-outline" size={20} color="#666" style={styles.inputIcon} />
               <TextInput
@@ -240,8 +200,7 @@ const SignupScreen = ({ navigation }) => {
               />
             </View>
 
-            {/* Verify OTP Button */}
-            <TouchableOpacity 
+            <TouchableOpacity
               style={[styles.button, verifyingOtp && styles.buttonDisabled]}
               onPress={handleVerifyOtp}
               disabled={verifyingOtp}
@@ -253,12 +212,7 @@ const SignupScreen = ({ navigation }) => {
               )}
             </TouchableOpacity>
 
-            {/* Resend OTP */}
-            <TouchableOpacity 
-              style={styles.resendButton}
-              onPress={handleSendOtp}
-              disabled={sendingOtp}
-            >
+            <TouchableOpacity style={styles.resendButton} onPress={handleSendOtp} disabled={sendingOtp}>
               {sendingOtp ? (
                 <ActivityIndicator color="#2563eb" size="small" />
               ) : (
@@ -266,30 +220,32 @@ const SignupScreen = ({ navigation }) => {
               )}
             </TouchableOpacity>
 
-            {/* Back Button */}
-            <TouchableOpacity 
-              style={styles.backButton}
-              onPress={() => setOtpStep(false)}
-            >
+            <TouchableOpacity style={styles.backButton} onPress={() => setOtpStep(false)}>
               <Ionicons name="arrow-back" size={20} color="#2563eb" />
               <Text style={styles.backButtonText}>Back to signup</Text>
             </TouchableOpacity>
           </>
         ) : (
           <>
-            {/* Signup Form */}
             <Text style={styles.title}>Create account</Text>
             <Text style={styles.subtitle}>Start your trading journey today</Text>
 
-            {/* Email Verified Badge */}
-            {otpVerified && (
+            {phoneVerified && (
               <View style={styles.verifiedBadge}>
                 <Ionicons name="checkmark-circle" size={20} color="#10B981" />
-                <Text style={styles.verifiedText}>Email verified</Text>
+                <Text style={styles.verifiedText}>Phone verified</Text>
               </View>
             )}
 
-            {/* Name Input */}
+            {refFromLink ? (
+              <View style={styles.refBadge}>
+                <Ionicons name="gift" size={18} color={stockexColors.purple} />
+                <Text style={styles.refBadgeText}>
+                  Referral code applied: <Text style={{ fontWeight: '700' }}>{refFromLink.toUpperCase()}</Text>
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.inputContainer}>
               <Ionicons name="person-outline" size={20} color="#666" style={styles.inputIcon} />
               <TextInput
@@ -301,8 +257,7 @@ const SignupScreen = ({ navigation }) => {
               />
             </View>
 
-            {/* Email Input */}
-            <View style={[styles.inputContainer, otpVerified && styles.inputDisabled]}>
+            <View style={styles.inputContainer}>
               <Ionicons name="mail-outline" size={20} color="#666" style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
@@ -312,27 +267,22 @@ const SignupScreen = ({ navigation }) => {
                 autoCapitalize="none"
                 value={formData.email}
                 onChangeText={(text) => setFormData({ ...formData, email: text })}
-                editable={!otpVerified}
               />
-              {otpVerified && (
-                <Ionicons name="checkmark-circle" size={20} color="#10B981" />
-              )}
             </View>
 
-            {/* Phone Input */}
             <View style={styles.inputContainer}>
               <Ionicons name="call-outline" size={20} color="#666" style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
-                placeholder="Phone number"
+                placeholder="Phone number (10 digits)"
                 placeholderTextColor="#666"
                 keyboardType="phone-pad"
+                maxLength={10}
                 value={formData.phone}
-                onChangeText={(text) => setFormData({ ...formData, phone: text })}
+                onChangeText={(text) => setFormData({ ...formData, phone: text.replace(/\D/g, '') })}
               />
             </View>
 
-            {/* Password Input */}
             <View style={styles.inputContainer}>
               <Ionicons name="lock-closed-outline" size={20} color="#666" style={styles.inputIcon} />
               <TextInput
@@ -344,30 +294,53 @@ const SignupScreen = ({ navigation }) => {
                 onChangeText={(text) => setFormData({ ...formData, password: text })}
               />
               <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeIcon}>
-                <Ionicons name={showPassword ? "eye-outline" : "eye-off-outline"} size={20} color="#666" />
+                <Ionicons name={showPassword ? 'eye-outline' : 'eye-off-outline'} size={20} color="#666" />
               </TouchableOpacity>
             </View>
 
-            {/* Signup Button */}
-            <TouchableOpacity 
+            <View style={styles.inputContainer}>
+              <Ionicons name="gift-outline" size={20} color="#666" style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                placeholder="Referral code (optional)"
+                placeholderTextColor="#666"
+                autoCapitalize="characters"
+                value={formData.referralCode}
+                onChangeText={(text) => setFormData({ ...formData, referralCode: text.toUpperCase() })}
+              />
+            </View>
+
+            <View style={styles.inputContainer}>
+              <Ionicons name="key-outline" size={20} color="#666" style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                placeholder="Admin code (optional)"
+                placeholderTextColor="#666"
+                autoCapitalize="characters"
+                value={formData.adminCode}
+                onChangeText={(text) => setFormData({ ...formData, adminCode: text.toUpperCase() })}
+              />
+            </View>
+
+            <TouchableOpacity
               style={[styles.button, (loading || sendingOtp) && styles.buttonDisabled]}
               onPress={handleSignup}
               disabled={loading || sendingOtp}
             >
-              {(loading || sendingOtp) ? (
+              {loading || sendingOtp ? (
                 <ActivityIndicator color="#000" />
               ) : (
-                <Text style={styles.buttonText}>{otpRequired && !otpVerified ? 'Send OTP' : 'Create account'}</Text>
+                <Text style={styles.buttonText}>
+                  {phoneVerificationRequired && !phoneVerified ? 'Send OTP' : 'Create account'}
+                </Text>
               )}
             </TouchableOpacity>
 
-            {/* Terms */}
             <Text style={styles.terms}>
               By creating an account, you agree to our{' '}
               <Text style={styles.termsLink}>Terms of Service</Text>
             </Text>
 
-            {/* Sign In Link */}
             <View style={styles.signinContainer}>
               <Text style={styles.signinText}>Already have an account? </Text>
               <TouchableOpacity onPress={() => navigation.navigate('Login')}>
@@ -396,35 +369,24 @@ const styles = StyleSheet.create({
   },
   logoContainer: {
     alignItems: 'center',
-    marginBottom: 40,
-  },
-  logo: {
-    width: 60,
-    height: 60,
-    backgroundColor: '#2563eb',
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
+    marginBottom: 32,
   },
   logoImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 16,
-  },
-  logoText: {
-    color: '#000',
-    fontSize: 24,
-    fontWeight: 'bold',
+    width: width * 0.35,
+    height: width * 0.35,
+    maxWidth: 140,
+    maxHeight: 140,
+    marginBottom: 12,
   },
   brandName: {
-    color: '#fff',
-    fontSize: 22,
-    fontWeight: 'bold',
-    marginTop: 12,
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#ffffff',
+    letterSpacing: 1,
   },
   tabContainer: {
     flexDirection: 'row',
-    backgroundColor: '#000000',
+    backgroundColor: '#1a1a1a',
     borderRadius: 12,
     padding: 4,
     marginBottom: 32,
@@ -432,153 +394,38 @@ const styles = StyleSheet.create({
   tab: {
     flex: 1,
     paddingVertical: 12,
-    borderRadius: 10,
     alignItems: 'center',
+    borderRadius: 10,
   },
   activeTab: {
     backgroundColor: '#2563eb',
   },
   tabText: {
-    color: '#666',
+    color: '#888',
     fontSize: 15,
     fontWeight: '600',
   },
   activeTabText: {
-    color: '#000',
+    color: '#fff',
     fontSize: 15,
     fontWeight: '600',
   },
   title: {
-    fontSize: 28,
-    fontWeight: 'bold',
+    fontSize: 24,
+    fontWeight: '700',
     color: '#fff',
     marginBottom: 8,
   },
   subtitle: {
-    fontSize: 15,
-    color: '#666',
-    marginBottom: 32,
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#000000',
-    borderWidth: 1,
-    borderColor: '#000000',
-    borderRadius: 12,
-    marginBottom: 16,
-    paddingHorizontal: 16,
-  },
-  inputIcon: {
-    marginRight: 12,
-  },
-  input: {
-    flex: 1,
-    paddingVertical: 16,
-    color: '#fff',
-    fontSize: 16,
-  },
-  eyeIcon: {
-    padding: 4,
-  },
-  button: {
-    backgroundColor: '#2563eb',
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.7,
-  },
-  buttonText: {
-    color: '#000',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  divider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 32,
-  },
-  line: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#000000',
-  },
-  dividerText: {
-    color: '#666',
-    fontSize: 13,
-    marginHorizontal: 16,
-  },
-  socialContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 16,
-  },
-  socialButton: {
-    width: 56,
-    height: 56,
-    backgroundColor: '#000000',
-    borderWidth: 1,
-    borderColor: '#000000',
-    borderRadius: 28,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  terms: {
-    color: '#666',
-    fontSize: 13,
-    textAlign: 'center',
-    marginTop: 24,
-    lineHeight: 20,
-  },
-  termsLink: {
-    color: '#2563eb',
-  },
-  signinContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginTop: 24,
-  },
-  signinText: {
-    color: '#666',
-    fontSize: 15,
-  },
-  signinLink: {
-    color: '#2563eb',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  resendButton: {
-    alignItems: 'center',
-    marginTop: 20,
-    padding: 12,
-  },
-  resendText: {
-    color: '#2563eb',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  backButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 16,
-    padding: 12,
-    gap: 8,
-  },
-  backButtonText: {
-    color: '#2563eb',
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: 14,
+    color: '#888',
+    marginBottom: 24,
   },
   verifiedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#10B98120',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    padding: 12,
     borderRadius: 8,
     marginBottom: 16,
     gap: 8,
@@ -586,10 +433,105 @@ const styles = StyleSheet.create({
   verifiedText: {
     color: '#10B981',
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '600',
   },
-  inputDisabled: {
-    opacity: 0.7,
+  refBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(168,85,247,0.15)',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(168,85,247,0.35)',
+  },
+  refBadgeText: { color: '#ddd', fontSize: 13, flex: 1 },
+  inputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1a1a1a',
+    borderRadius: 12,
+    marginBottom: 16,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: '#333',
+  },
+  inputIcon: {
+    marginRight: 12,
+  },
+  input: {
+    flex: 1,
+    height: 52,
+    color: '#fff',
+    fontSize: 16,
+  },
+  eyeIcon: {
+    padding: 8,
+  },
+  button: {
+    backgroundColor: '#2563eb',
+    borderRadius: 12,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+    marginBottom: 16,
+  },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
+  buttonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  terms: {
+    color: '#666',
+    fontSize: 12,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 24,
+  },
+  termsLink: {
+    color: '#2563eb',
+  },
+  signinContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  signinText: {
+    color: '#888',
+    fontSize: 14,
+  },
+  signinLink: {
+    color: '#2563eb',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  resendButton: {
+    alignItems: 'center',
+    padding: 12,
+    marginTop: 8,
+  },
+  resendText: {
+    color: '#2563eb',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+    marginTop: 8,
+    gap: 8,
+  },
+  backButtonText: {
+    color: '#2563eb',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });
 

@@ -258,7 +258,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
         {/* Logo */}
         <View style={styles.logoContainer}>
           <Image 
-            source={require('../../assets/appicondios.png')} 
+            source={require('../../assets/stockexlogoenhanced.png')} 
             style={styles.logoImage}
             resizeMode="contain"
           />

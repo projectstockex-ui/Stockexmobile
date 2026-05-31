@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "Dios Derivative",
-    "slug": "dios-derivatives",
+    "name": "Stockex",
+    "slug": "stockex-client",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/appicondios.png",
+    "icon": "./assets/stockexlogoenhanced.png",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/appicondios.png",
+      "image": "./assets/stockexlogoenhanced.png",
       "resizeMode": "contain",
       "backgroundColor": "#000000"
     },
@@ -20,33 +20,26 @@
           "NSAllowsLocalNetworking": true
         }
       },
-      "bundleIdentifier": "com.diosderivative.app"
+      "bundleIdentifier": "com.stockex.app"
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/appicondios.png",
+        "foregroundImage": "./assets/stockexlogoenhanced.png",
         "backgroundColor": "#000000"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.diosderivative.app"
+      "package": "com.stockex.app",
+      "versionCode": 2
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/stockexlogoenhanced.png"
     },
     "plugins": [
-      "expo-font",
-      "expo-updates"
+      "expo-font"
     ],
-    "updates": {
-      "enabled": true,
-      "url": "https://u.expo.dev/3bef3b4e-6f9a-4e52-bf9e-67289ae7259d"
-    },
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
     "extra": {
       "eas": {
-        "projectId": "3bef3b4e-6f9a-4e52-bf9e-67289ae7259d"
+        "projectId": "5915f440-d815-4e74-baac-9b8ae349264f"
       }
     }
   }

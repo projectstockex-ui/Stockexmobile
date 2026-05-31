@@ -16,10 +16,9 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as SecureStore from 'expo-secure-store';
 import { Image } from 'react-native';
-import { API_URL } from '../config';
+import { loginWithEmailPassword, USER_LOGIN_URL } from '../utils/userAuthApi';
 
 const { width, height } = Dimensions.get('window');
-const AUTH_URL = `${API_URL}/auth`;
 
 const LoginScreen = ({ navigation }) => {
   const [loading, setLoading] = useState(false);
@@ -39,7 +38,10 @@ const LoginScreen = ({ navigation }) => {
     try {
       const userData = await SecureStore.getItemAsync('user');
       if (userData) {
-        navigation.replace('MainTrading');
+        navigation.getParent()?.reset({
+          index: 0,
+          routes: [{ name: 'ClientApp' }],
+        });
       }
     } catch (e) {
       console.error('Error checking auth:', e);
@@ -55,37 +57,12 @@ const LoginScreen = ({ navigation }) => {
 
     setLoading(true);
     try {
-      console.log('Attempting login to:', `${AUTH_URL}/login`);
-      console.log('Form data:', { email: formData.email, password: '***' });
-      
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
-      
-      const response = await fetch(`${AUTH_URL}/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-        signal: controller.signal,
+      console.log('Attempting login to:', USER_LOGIN_URL);
+      await loginWithEmailPassword(formData.email, formData.password);
+      navigation.getParent()?.reset({
+        index: 0,
+        routes: [{ name: 'ClientApp' }],
       });
-      
-      clearTimeout(timeoutId);
-      
-      const data = await response.json();
-      console.log('Login response status:', response.status);
-      console.log('Login response:', data);
-      
-      if (!response.ok) {
-        throw new Error(data.message || 'Login failed');
-      }
-      
-      // Store user data securely
-      await SecureStore.setItemAsync('user', JSON.stringify(data.user));
-      if (data.token) {
-        await SecureStore.setItemAsync('token', data.token);
-      }
-      
-      // Navigate to MainTrading screen
-      navigation.replace('MainTrading');
     } catch (error) {
       console.error('Login error:', error);
       let errorMsg = error.message;
@@ -94,7 +71,7 @@ const LoginScreen = ({ navigation }) => {
       } else if (error.message === 'Network request failed') {
         errorMsg = 'Cannot connect to server. Please ensure:\n1. Phone is on same WiFi as server\n2. Backend is running on port 5001';
       }
-      Alert.alert('Login Error', `${errorMsg}\n\nServer: ${AUTH_URL}`);
+      Alert.alert('Login Error', `${errorMsg}\n\nServer: ${USER_LOGIN_URL}`);
     } finally {
       setLoading(false);
     }
@@ -122,11 +99,11 @@ const LoginScreen = ({ navigation }) => {
         {/* Logo */}
         <View style={styles.logoContainer}>
           <Image 
-            source={require('../../assets/appicondios.png')} 
+            source={require('../../assets/stockexlogoenhanced.png')} 
             style={styles.logoImage}
             resizeMode="contain"
           />
-          <Text style={styles.brandName}>Dios Derivative</Text>
+          <Text style={styles.brandName}>Stockex</Text>
         </View>
 
         {/* Tab Switcher */}
